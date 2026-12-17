@@ -48,17 +48,17 @@ const COLLAPSE_KEY = 'quanta-sidebar-collapsed';
 const readCollapsed = () => { try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; } };
 
 function IndexStrip() {
-  const [state, setState] = useState({ status: 'loading', indices: [] });
+  const [state, setState] = useState({ status: 'loading', indices: [], source: '' });
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       try {
-        const res = await axios.get(`${API_BASE_URL}/api/stocks/market-pulse`, { timeout: 12000 });
+        const res = await axios.get(`${API_BASE_URL}/api/market/overview`, { timeout: 12000 });
         const valid = (res.data?.indices || []).filter((i) => Number(i.price) > 0);
-        if (!cancelled) setState({ status: valid.length ? 'ok' : 'unavailable', indices: valid });
+        if (!cancelled) setState({ status: valid.length ? 'ok' : 'unavailable', indices: valid, source: res.data?.source || '' });
       } catch {
-        if (!cancelled) setState((s) => ({ status: s.indices.length ? 'ok' : 'unavailable', indices: s.indices }));
+        if (!cancelled) setState((s) => ({ ...s, status: s.indices.length ? 'ok' : 'unavailable' }));
       }
     };
     load();
@@ -77,7 +77,7 @@ function IndexStrip() {
           <ChangeValue value={i.changePercent} />
         </span>
       ))}
-      {state.status === 'ok' && <span className="shell-ticker__src">Yahoo Finance · refreshed every 5 min · may be delayed</span>}
+      {state.status === 'ok' && <span className="shell-ticker__src">{state.source || 'Market data'} · refreshed every 5 min · may be delayed</span>}
     </div>
   );
 }
