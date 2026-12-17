@@ -28,16 +28,19 @@ const axiosWithTimeout = axios.create({
 const cache = {
     search:  {},
     quote:   {},
+    batchQuotes: {},
     news:    {},
     history: {},
     marketPulse: null,
 };
 const CACHE_DURATION = 2 * 60 * 60 * 1000;
+const BATCH_QUOTES_CACHE_DURATION = 60 * 1000;
 const MARKET_PULSE_CACHE_DURATION = 5 * 60 * 1000;
 
 export const clearCache = (_req, res) => {
     cache.search  = {};
     cache.quote   = {};
+    cache.batchQuotes = {};
     cache.news    = {};
     cache.history = {};
     log.info('Cache cleared');
@@ -578,9 +581,22 @@ export const getBatchQuotes = async (req, res) => {
     if (symbolList.length === 0) return res.status(400).json({ message: 'No valid symbols provided' });
     if (symbolList.length > 20) return res.status(400).json({ message: 'Maximum 20 symbols per batch request' });
 
+    const batchKey = [...new Set(symbolList)].sort().join(',');
+    const cachedBatch = cache.batchQuotes[batchKey];
+    if (cachedBatch && Date.now() - cachedBatch.timestamp < BATCH_QUOTES_CACHE_DURATION) {
+        return res.status(200).json(cachedBatch.data);
+    }
+
     try {
-        const quotes = await yahooFinance.quote(symbolList, {}, { validateResult: false });
-        const quotesArray = Array.isArray(quotes) ? quotes : [quotes];
+        let quotesArray = [];
+        let yahooError = null;
+        try {
+            const quotes = await yahooFinance.quote(symbolList, {}, { validateResult: false });
+            quotesArray = Array.isArray(quotes) ? quotes : [quotes];
+        } catch (err) {
+            yahooError = err;
+            log.warn('Yahoo batch quote failed, trying Finnhub fallback:', err.message);
+        }
 
         const result = {};
         for (const q of quotesArray) {
@@ -602,6 +618,42 @@ export const getBatchQuotes = async (req, res) => {
             }
         }
 
+        // Yahoo may return some symbols while omitting others. Fill only missing entries
+        // with provider quotes; never replace a valid Yahoo result with a fallback value.
+        const missing = symbolList.filter((symbol) => !result[symbol]?.price);
+        if (FINNHUB_KEY && FINNHUB_KEY !== 'demo' && missing.length) {
+            const fallbackQuotes = await Promise.allSettled(missing.map(async (symbol) => {
+                const response = await axiosWithTimeout.get(`${FINNHUB_BASE}/quote`, {
+                    params: { symbol, token: FINNHUB_KEY },
+                });
+                const quote = response.data;
+                if (!(quote?.c > 0) || !Number.isFinite(quote?.dp)) return null;
+                return {
+                    symbol,
+                    name: symbol,
+                    price: quote.c,
+                    change: quote.d ?? null,
+                    changePercent: quote.dp,
+                    high: quote.h || null,
+                    low: quote.l || null,
+                    open: quote.o || null,
+                    previousClose: quote.pc || null,
+                    volume: null,
+                    marketCap: null,
+                    sharesOutstanding: null,
+                };
+            }));
+            for (const item of fallbackQuotes) {
+                if (item.status === 'fulfilled' && item.value) result[item.value.symbol] = item.value;
+            }
+        }
+
+        if (!Object.keys(result).length && yahooError) {
+            log.warn('No batch quote provider returned data:', yahooError.message);
+            return res.status(503).json({ code: 'DATA_UNAVAILABLE', message: 'Quote data is temporarily unavailable.' });
+        }
+
+        cache.batchQuotes[batchKey] = { data: result, timestamp: Date.now() };
         res.status(200).json(result);
     } catch (err) {
         log.error('Batch quotes error:', err.message);
