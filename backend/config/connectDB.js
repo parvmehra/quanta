@@ -12,7 +12,9 @@ export default async function connectDB() {
     return false;
   }
   try {
-    await mongoose.connect(uri, { serverSelectionTimeoutMS: 15000 });
+    await mongoose.connect(uri, {
+      serverSelectionTimeoutMS: Number(process.env.MONGO_SERVER_SELECTION_TIMEOUT_MS) || 15000,
+    });
     log.info(`MongoDB connected (database: ${mongoose.connection.name})`);
     return true;
   } catch (err) {

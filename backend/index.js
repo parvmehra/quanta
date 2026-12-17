@@ -86,7 +86,15 @@ app.use('/api/wallet', walletRoutes);
 app.use('/api/market', marketRoutes);
 app.use('/api/advisor', advisorRoutes);
 app.use('/api/watchlists', watchlistRoutes);
-app.get('/api/health', (_req, res) => res.json({ status: 'ok', app: 'quanta', time: Date.now() }));
+app.get('/api/health', (_req, res) => {
+  const database = isDbReady() ? 'connected' : 'unavailable';
+  res.json({
+    status: database === 'connected' ? 'ok' : 'degraded',
+    app: 'quanta',
+    database,
+    time: Date.now(),
+  });
+});
 app.use('/api', (_req, res) => res.status(404).json({ message: 'Not found.' }));
 
 app.use((err, req, res, _next) => {
