@@ -281,6 +281,8 @@ const Signup = () => {
                 We sent a 6-digit confirmation code to:
                 <br />
                 <strong style={{ color: '#ffffff' }}>{email}</strong>
+                <br />
+                If it isn’t in your inbox, check spam or request a new code below.
               </p>
             </div>
 

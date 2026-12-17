@@ -312,7 +312,7 @@ const Login = () => {
               </div>
 
               <button type="submit" className="btn btn-primary auth-submit" disabled={loading}>
-                {loading ? 'Verifying...' : 'Sign In'} <ArrowRight size={18} />
+                {loading ? 'Signing in…' : 'Sign In'} <ArrowRight size={18} />
               </button>
             </form>
 
@@ -364,6 +364,8 @@ const Login = () => {
                 Enter the 6-digit login security code sent to:
                 <br />
                 <strong style={{ color: '#ffffff' }}>{email}</strong>
+                <br />
+                If it isn’t in your inbox, check spam or request another code below.
               </p>
             </div>
 
@@ -442,6 +444,8 @@ const Login = () => {
                 Enter the 6-digit confirmation code sent to:
                 <br />
                 <strong style={{ color: '#ffffff' }}>{email}</strong>
+                <br />
+                If it isn’t in your inbox, check spam or request another code below.
               </p>
             </div>
 

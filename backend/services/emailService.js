@@ -8,6 +8,12 @@ let transporter = null;
 let isSimulated = false;
 
 const initTransporter = async () => {
+  if (process.env.BREVO_API_KEY) {
+    isSimulated = false;
+    log.info('Email delivery configured with Brevo HTTP API');
+    return;
+  }
+
   if (process.env.GMAIL_USER && process.env.GMAIL_APP_PASS) {
     try {
       transporter = nodemailer.createTransport({
@@ -16,6 +22,9 @@ const initTransporter = async () => {
           user: process.env.GMAIL_USER,
           pass: process.env.GMAIL_APP_PASS,
         },
+        connectionTimeout: 8000,
+        greetingTimeout: 8000,
+        socketTimeout: 12000,
       });
       isSimulated = false;
       log.info(`Nodemailer: Configured with Gmail (${process.env.GMAIL_USER})`);
@@ -35,6 +44,9 @@ const initTransporter = async () => {
           user: process.env.SMTP_USER,
           pass: process.env.SMTP_PASS,
         },
+        connectionTimeout: 8000,
+        greetingTimeout: 8000,
+        socketTimeout: 12000,
       });
       isSimulated = false;
       log.info(`Nodemailer: Configured with custom SMTP provider (${process.env.SMTP_HOST})`);
@@ -57,8 +69,19 @@ const getFromAddress = () => {
   return '"Quanta" <no-reply@quanta.local>';
 };
 
+const getBrevoSender = () => {
+  const configured = process.env.EMAIL_FROM || process.env.GMAIL_USER || process.env.SMTP_USER || '';
+  const match = configured.match(/^\s*(?:"?([^"<>]+?)"?\s*)?<([^<>]+)>\s*$/);
+  return match
+    ? { name: match[1]?.trim() || 'Quanta', email: match[2].trim() }
+    : { name: 'Quanta', email: configured.trim() };
+};
+
 const getAppBaseUrl = () => {
-  return process.env.APP_BASE_URL || 'http://localhost:5173';
+  if (process.env.APP_BASE_URL) return process.env.APP_BASE_URL;
+  return process.env.NODE_ENV === 'production'
+    ? 'https://quanta-app-hgdj.onrender.com'
+    : 'http://localhost:5173';
 };
 
 const emailHeader = (title) => `
@@ -114,7 +137,7 @@ const emailFooter = `
 const logNotification = (userId, channel, eventType, recipient, title, message, status, referenceId = null) => {
   try {
     const safe = safeLogContent(eventType, title, message);
-    const log = {
+    const entry = {
       _id: crypto.randomUUID(),
       userId,
       channel,
@@ -126,7 +149,7 @@ const logNotification = (userId, channel, eventType, recipient, title, message, 
       referenceId: referenceId || crypto.randomUUID(),
       createdAt: Date.now(),
     };
-    NotificationLog.create(log).catch((err) => log.error('Failed to save notification log:', err.message));
+    NotificationLog.create(entry).catch((err) => log.error('Failed to save notification log:', err.message));
   } catch (err) {
     log.error('Failed to save notification log:', err);
   }
@@ -134,6 +157,29 @@ const logNotification = (userId, channel, eventType, recipient, title, message, 
 
 export const sendMail = async ({ to, subject, html, text, userId = null, eventType = 'GENERAL', referenceId = null }) => {
   try {
+    if (process.env.BREVO_API_KEY) {
+      const sender = getBrevoSender();
+      if (!sender.email) return { success: false, code: 'EMAIL_NOT_CONFIGURED' };
+      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'api-key': process.env.BREVO_API_KEY,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ sender, to: [{ email: to }], subject, htmlContent: html, textContent: text }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!response.ok) {
+        log.error(`Brevo email sending failed (HTTP ${response.status})`);
+        logNotification(userId, 'email', eventType, to, subject, text, 'FAILED', referenceId);
+        return { success: false, code: 'EMAIL_DELIVERY_FAILED' };
+      }
+      const result = await response.json().catch(() => ({}));
+      logNotification(userId, 'email', eventType, to, subject, text, 'SENT', referenceId);
+      return { success: true, messageId: result.messageId, provider: 'brevo' };
+    }
+
     if (!transporter) await initTransporter();
 
     const mailOptions = {
@@ -145,6 +191,11 @@ export const sendMail = async ({ to, subject, html, text, userId = null, eventTy
     };
 
     if (isSimulated || !transporter) {
+      if (process.env.NODE_ENV === 'production') {
+        log.error('Email delivery is unavailable: configure BREVO_API_KEY or working SMTP credentials.');
+        logNotification(userId, 'email', eventType, to, subject, text, 'FAILED', referenceId);
+        return { success: false, code: 'EMAIL_NOT_CONFIGURED' };
+      }
       log.info(`\n[SIMULATED EMAIL] To: ${to} | Subject: ${subject}`);
       log.info(`Preview: ${text?.slice(0, 140)}...\n`);
       logNotification(userId, 'email', eventType, to, subject, text, 'SIMULATED', referenceId);

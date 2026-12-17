@@ -81,7 +81,12 @@ async function issueEmailVerification(user) {
   user.emailVerificationToken = hashCode(code);
   user.emailVerificationExpires = Date.now() + DAY;
   await user.save();
-  await notifyUser(user, 'EMAIL_VERIFICATION', { token: code });
+  const result = await notifyUser(user, 'EMAIL_VERIFICATION', { token: code });
+  if (IS_PRODUCTION && (!result?.email?.success || result.email.simulated)) {
+    const error = new Error('Verification email delivery is unavailable.');
+    error.code = 'EMAIL_UNAVAILABLE';
+    throw error;
+  }
   return code;
 }
 
@@ -91,9 +96,19 @@ async function issueLoginOtp(user) {
   user.loginOtpExpires = Date.now() + 10 * 60 * 1000;
   user.loginOtpAttempts = 0;
   await user.save();
-  await notifyUser(user, 'LOGIN_OTP', { otp: code });
+  const result = await notifyUser(user, 'LOGIN_OTP', { otp: code });
+  if (IS_PRODUCTION && (!result?.email?.success || result.email.simulated)) {
+    const error = new Error('Login email delivery is unavailable.');
+    error.code = 'EMAIL_UNAVAILABLE';
+    throw error;
+  }
   return code;
 }
+
+const emailUnavailable = (res) => res.status(503).json({
+  code: 'EMAIL_UNAVAILABLE',
+  message: 'Quanta could not send the email code. Please try again later.',
+});
 
 router.get('/me', protect, async (req, res) => {
   try {
@@ -136,8 +151,6 @@ router.post('/signup', authLimiter, async (req, res) => {
       password: await bcrypt.hash(password, 10),
     });
     const code = await issueEmailVerification(user);
-    await notifyUser(user, 'SIGNUP_WELCOME');
-
     res.status(201).json({
       requiresVerification: true,
       email: user.email,
@@ -145,6 +158,7 @@ router.post('/signup', authLimiter, async (req, res) => {
       debugCode: debugOnly(code),
     });
   } catch (err) {
+    if (err?.code === 'EMAIL_UNAVAILABLE') return emailUnavailable(res);
     if (err?.code === 11000) return res.status(400).json({ message: 'An account with this email already exists. Please sign in.' });
     log.error('Registration error:', err.message);
     res.status(500).json({ message: 'Server error during registration.' });
@@ -176,12 +190,13 @@ router.post('/verify-email', verifyLimiter, async (req, res) => {
     user.emailVerificationToken = null;
     user.emailVerificationExpires = null;
     user.lastLogin = Date.now();
-    if (!user.welcomeEmailSent) {
-      user.welcomeEmailSent = true;
-      await notifyUser(user, 'WELCOME');
-    }
+    const shouldSendWelcome = !user.welcomeEmailSent;
+    if (shouldSendWelcome) user.welcomeEmailSent = true;
     await user.save();
-    await notifyUser(user, 'LOGIN_ALERT', clientInfo(req));
+    if (shouldSendWelcome) {
+      void notifyUser(user, 'WELCOME').catch((err) => log.warn('Welcome email dispatch failed:', err.message));
+    }
+    void notifyUser(user, 'LOGIN_ALERT', clientInfo(req)).catch((err) => log.warn('Login alert dispatch failed:', err.message));
 
     const jwtToken = generateToken(user);
     setAuthCookie(req, res, jwtToken);
@@ -203,6 +218,7 @@ router.post('/resend-verification', authLimiter, async (req, res) => {
     const code = await issueEmailVerification(user);
     res.json({ ...generic, debugCode: debugOnly(code) });
   } catch (err) {
+    if (err?.code === 'EMAIL_UNAVAILABLE') return emailUnavailable(res);
     log.error('Resend verification error:', err.message);
     res.status(500).json({ message: 'Server error.' });
   }
@@ -253,6 +269,7 @@ router.post('/login', authLimiter, async (req, res) => {
       debugCode: debugOnly(otp),
     });
   } catch (err) {
+    if (err?.code === 'EMAIL_UNAVAILABLE') return emailUnavailable(res);
     log.error('Login error:', err.message);
     res.status(500).json({ message: 'Server error during login.' });
   }
@@ -292,12 +309,13 @@ router.post('/verify-login-otp', authLimiter, async (req, res) => {
     user.failedLoginAttempts = 0;
     user.lockoutUntil = null;
     user.lastLogin = Date.now();
-    if (!user.welcomeEmailSent) {
-      user.welcomeEmailSent = true;
-      await notifyUser(user, 'WELCOME');
-    }
+    const shouldSendWelcome = !user.welcomeEmailSent;
+    if (shouldSendWelcome) user.welcomeEmailSent = true;
     await user.save();
-    await notifyUser(user, 'LOGIN_ALERT', clientInfo(req));
+    if (shouldSendWelcome) {
+      void notifyUser(user, 'WELCOME').catch((err) => log.warn('Welcome email dispatch failed:', err.message));
+    }
+    void notifyUser(user, 'LOGIN_ALERT', clientInfo(req)).catch((err) => log.warn('Login alert dispatch failed:', err.message));
 
     const token = generateToken(user);
     setAuthCookie(req, res, token);
@@ -319,6 +337,7 @@ router.post('/resend-login-otp', otpLimiter, async (req, res) => {
     const otp = await issueLoginOtp(user);
     res.json({ ...generic, debugCode: debugOnly(otp) });
   } catch (err) {
+    if (err?.code === 'EMAIL_UNAVAILABLE') return emailUnavailable(res);
     log.error('Resend login OTP error:', err.message);
     res.status(500).json({ message: 'Server error resending code.' });
   }
