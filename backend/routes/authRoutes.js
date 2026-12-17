@@ -8,7 +8,6 @@ import User from '../models/User.js';
 import NotificationLog from '../models/NotificationLog.js';
 import { notifyUser } from '../services/notificationService.js';
 import { sendPhoneVerificationOtp, verifyPhoneOtp } from '../services/smsService.js';
-import admin from '../config/firebase.js';
 import { JWT_SECRET, IS_PRODUCTION } from '../config/env.js';
 import { sixDigitCode, hashCode, safeEqualHex } from '../utils/codes.js';
 import { log } from '../utils/logger.js';
@@ -68,7 +67,6 @@ const formatUserResponse = (user) => ({
   notificationPreferences: user.notificationPreferences,
   createdAt: user.createdAt || null,
   lastLogin: user.lastLogin || null,
-  hasGoogle: !!user.googleId,
 });
 
 const clientInfo = (req) => ({
@@ -340,68 +338,6 @@ router.post('/resend-login-otp', otpLimiter, async (req, res) => {
     if (err?.code === 'EMAIL_UNAVAILABLE') return emailUnavailable(res);
     log.error('Resend login OTP error:', err.message);
     res.status(500).json({ message: 'Server error resending code.' });
-  }
-});
-
-router.post('/google', authLimiter, async (req, res) => {
-  try {
-    if (!admin.apps.length) {
-      return res.status(503).json({ message: 'Google sign-in is not configured on this server.' });
-    }
-    if (!req.body?.idToken || typeof req.body.idToken !== 'string') {
-      return res.status(400).json({ message: 'A Google authentication token is required.' });
-    }
-
-    let decoded;
-    try {
-      decoded = await admin.auth().verifyIdToken(req.body.idToken);
-    } catch {
-      return res.status(401).json({ message: 'Invalid Google authentication token.' });
-    }
-    if (!decoded.email || decoded.email_verified !== true) {
-      return res.status(401).json({ message: 'Your Google account email is not verified.' });
-    }
-
-    const email = normalizeEmail(decoded.email);
-    const name = (decoded.name || email.split('@')[0] || 'Google User').slice(0, 100);
-    let user = await User.findOne({ email });
-
-    if (!user) {
-      user = await User.create({
-        name,
-        email,
-        googleId: decoded.uid,
-        picture: decoded.picture || '',
-        password: await bcrypt.hash(sixDigitCode() + decoded.uid, 10),
-        isEmailVerified: true,
-        welcomeEmailSent: true,
-        lastLogin: Date.now(),
-      });
-      await notifyUser(user, 'WELCOME');
-    } else {
-      user.isEmailVerified = true;
-      user.lastLogin = Date.now();
-      if (!user.googleId) user.googleId = decoded.uid;
-      if (decoded.picture) user.picture = decoded.picture;
-      if (!user.welcomeEmailSent) {
-        user.welcomeEmailSent = true;
-        await notifyUser(user, 'WELCOME');
-      }
-      await user.save();
-    }
-
-    const token = generateToken(user);
-    setAuthCookie(req, res, token);
-    await notifyUser(user, 'LOGIN_ALERT', clientInfo(req));
-
-    res.json({
-      token,
-      user: formatUserResponse(user),
-      requiresPhoneOnboarding: !user.isPhoneVerified && !user.phonePromptDismissed,
-    });
-  } catch (err) {
-    log.error('Google auth error:', err.message);
-    res.status(500).json({ message: 'Server error during Google authentication.' });
   }
 });
 

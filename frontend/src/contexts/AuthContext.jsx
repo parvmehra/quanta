@@ -105,23 +105,6 @@ export const AuthProvider = ({ children }) => {
     return res.data;
   };
 
-  const googleLogin = async (googleUser) => {
-    const res = await axiosInstance.post('/api/auth/google', googleUser);
-    if (res.data.token) {
-      localStorage.setItem('token', res.data.token);
-      localStorage.setItem('isAuthenticated', 'true');
-      localStorage.setItem('userId', res.data.user.id);
-      setUser(res.data.user);
-      setIsAuthenticated(true);
-      window.dispatchEvent(new Event('authChange'));
-
-      if (res.data.requiresPhoneOnboarding) {
-        setShowPhonePrompt(true);
-      }
-    }
-    return res.data;
-  };
-
   const sendPhoneOtp = async (phone) => {
     const res = await axiosInstance.post('/api/auth/phone/send-otp', { phone });
     return res.data;
@@ -199,7 +182,6 @@ export const AuthProvider = ({ children }) => {
         signup,
         verifyEmail,
         resendVerification,
-        googleLogin,
         updateProfile,
         changePassword,
         sendPhoneOtp,

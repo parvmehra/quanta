@@ -10,7 +10,7 @@ const FAQ = [
     { q: 'What is Quanta?', a: <>A financial research and paper-trading platform. You can explore US and Indian markets, research stocks, follow watchlists, manage a simulated portfolio and practise trading with live prices. No real money is ever involved.</> },
     { q: 'Do I need a broker account or to pay anything?', a: <>No. Quanta does not connect to a broker or an exchange, and there is no payment gateway. All balances, orders and holdings are simulated.</> },
     { q: 'Which markets are supported?', a: <>US-listed stocks and ETFs, and Indian stocks on NSE and BSE (symbols ending in <strong>.NS</strong> or <strong>.BO</strong>). Indices such as the S&amp;P 500 can be viewed but not traded.</> },
-    { q: 'How do I sign in?', a: <>With your email and password, followed by a one-time code sent to your email. Google sign-in appears when it is configured on the server.</> },
+    { q: 'How do I sign in?', a: <>With your email and password, followed by a one-time code sent to your email.</> },
   ] },
   { group: 'Trading', items: [
     { q: 'Are my trades real?', a: <>No. Orders are simulated. They are filled by Quanta at the latest price it receives from Yahoo Finance, which may be delayed, and nothing is sent to an exchange. The final price can differ from the estimate you saw when reviewing the order.</> },

@@ -111,7 +111,7 @@ export default function Profile() {
             </div>
             <div className="sd-row"><dt>Member since</dt><dd>{formatMember(user.createdAt)}</dd></div>
             <div className="sd-row"><dt>Last sign-in</dt><dd>{user.lastLogin ? formatDateTime(user.lastLogin) : '—'}</dd></div>
-            <div className="sd-row"><dt>Sign-in method</dt><dd>{user.hasGoogle ? 'Google or email and password' : 'Email and password with a login code'}</dd></div>
+            <div className="sd-row"><dt>Sign-in method</dt><dd>Email and password with a login code</dd></div>
           </dl>
           <div className="panel-note">Your email address cannot be changed yet. Your mobile number is only used for the alerts you turn on in Settings.</div>
         </section>

@@ -200,16 +200,6 @@ test('code-checking endpoints are rate limited', { skip }, async () => {
   assert.ok(statuses.includes(429), `expected a 429 in ${statuses.join(',')}`);
 });
 
-test('Google sign-in cannot be used to take over an account by sending an email address', { skip }, async () => {
-  const { email } = await registerAndLogin();
-  const r = await call('POST', '/api/auth/google', { body: { email, name: 'Attacker', googleId: 'x' } });
-  assert.ok([400, 503].includes(r.status), `got ${r.status}`);
-  assert.strictEqual(r.data.token, undefined);
-  const r2 = await call('POST', '/api/auth/google', { body: { idToken: 'not-a-real-token', email } });
-  assert.ok([401, 503].includes(r2.status));
-  assert.strictEqual(r2.data.token, undefined);
-});
-
 test('forged, tampered and orphaned tokens are rejected', { skip }, async () => {
   const user = await registerAndLogin();
   assert.strictEqual((await call('GET', '/api/auth/me', { token: user.token })).status, 200);
