@@ -621,7 +621,9 @@ export const getBatchQuotes = async (req, res) => {
         // Yahoo may return some symbols while omitting others. Fill only missing entries
         // with provider quotes; never replace a valid Yahoo result with a fallback value.
         const missing = symbolList.filter((symbol) => !result[symbol]?.price);
-        if (FINNHUB_KEY && FINNHUB_KEY !== 'demo' && missing.length) {
+        if ((!FINNHUB_KEY || FINNHUB_KEY === 'demo') && missing.length) {
+            log.warn('Finnhub batch fallback skipped: FINNHUB_API_KEY is missing or set to demo');
+        } else if (missing.length) {
             const fallbackQuotes = await Promise.allSettled(missing.map(async (symbol) => {
                 const response = await axiosWithTimeout.get(`${FINNHUB_BASE}/quote`, {
                     params: { symbol, token: FINNHUB_KEY },
@@ -644,7 +646,13 @@ export const getBatchQuotes = async (req, res) => {
                 };
             }));
             for (const item of fallbackQuotes) {
-                if (item.status === 'fulfilled' && item.value) result[item.value.symbol] = item.value;
+                if (item.status === 'fulfilled' && item.value) {
+                    result[item.value.symbol] = item.value;
+                } else if (item.status === 'rejected') {
+                    const status = item.reason?.response?.status;
+                    const code = item.reason?.code;
+                    log.warn(`Finnhub batch fallback failed${status ? ` (HTTP ${status})` : ''}${code ? ` [${code}]` : ''}`);
+                }
             }
         }
 
